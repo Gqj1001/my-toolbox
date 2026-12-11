@@ -91,6 +91,21 @@ const SCHOOL_OPTIONS = [
   "待补充",
 ];
 
+/** 兼容旧版/损坏的 localStorage 课程库：绝不因为缺字段让整页白屏。 */
+function normalizeLibrary(input: unknown): PlanLibrary | null {
+  if (!input || typeof input !== "object") return null;
+  const lib = input as Partial<PlanLibrary>;
+  if (!Array.isArray(lib.modules) || !lib.modules.length) return null;
+  if (!Array.isArray(lib.courses)) return null;
+  return {
+    ...(lib as PlanLibrary),
+    modules: lib.modules,
+    courses: lib.courses,
+    students: Array.isArray(lib.students) ? lib.students : [],
+    mathModules: Array.isArray(lib.mathModules) ? lib.mathModules : [],
+  };
+}
+
 
 export default function PlanDesignerClient({ isVip }: { isVip: boolean }) {
   const [form, setForm] = useState<PlanForm>(emptyForm);
@@ -105,7 +120,9 @@ export default function PlanDesignerClient({ isVip }: { isVip: boolean }) {
   useEffect(() => {
     try {
       const raw = localStorage.getItem("plan-designer-library-current");
-      setLib(raw ? (JSON.parse(raw) as PlanLibrary) : LIBRARY);
+      const parsed = raw ? normalizeLibrary(JSON.parse(raw)) : null;
+      if (raw && !parsed) localStorage.removeItem("plan-designer-library-current");
+      setLib(parsed ?? LIBRARY);
       setSelectedModules([]);
       setCourseSel({});
       setFocusSel({});
@@ -172,9 +189,11 @@ export default function PlanDesignerClient({ isVip }: { isVip: boolean }) {
         setLibMsg(j?.error || `导入失败（HTTP ${res.status}）`);
         return;
       }
-      setLib(j.library);
-      setActiveLibrary(j.library);
-      try { localStorage.setItem("plan-designer-library-current", JSON.stringify(j.library)); } catch { /* ignore */ }
+      const safe = normalizeLibrary(j.library);
+      if (!safe) { setLibMsg("课程库缺少模块/课程，未导入。"); return; }
+      setLib(safe);
+      setActiveLibrary(safe);
+      try { localStorage.setItem("plan-designer-library-current", JSON.stringify(safe)); } catch { /* ignore */ }
       setSelectedModules([]);
       setFocusSel({});
       setDetailSel({});
